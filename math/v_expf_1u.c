@@ -51,11 +51,19 @@ V_NAME(expf_1u) (v_f32_t x)
 
   /* exp(x) = 2^n * poly(r), with poly(r) in [1/sqrt(2),sqrt(2)]
      x = ln2*n + r, with r in [-ln2/2, ln2/2].  */
+#if 1
   z = v_fma_f32 (x, InvLn2, Shift);
   n = z - Shift;
   r = v_fma_f32 (n, -Ln2hi, x);
   r = v_fma_f32 (n, -Ln2lo, r);
   e = v_as_u32_f32 (z) << 23;
+#else
+  z = x * InvLn2;
+  n = v_round_f32 (z);
+  r = v_fma_f32 (n, -Ln2hi, x);
+  r = v_fma_f32 (n, -Ln2lo, r);
+  e = v_as_u32_s32 (v_round_s32 (z)) << 23;
+#endif
   scale = v_as_f32_u32 (e + v_u32 (0x3f800000));
   absn = v_abs_f32 (n);
   cmp = v_cond_u32 (absn > v_f32 (126.0f));
