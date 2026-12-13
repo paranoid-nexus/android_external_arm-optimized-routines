@@ -13,10 +13,13 @@
 #include "stringlib.h"
 #include "benchlib.h"
 
-#define ITERS  5000
-#define ITERS2 20000000
-#define ITERS3 1000000
-#define NUM_TESTS 16384
+#define ITERS_RANDOM	20000
+#define ITERS_SMALL	200000000
+#define ITERS_MEDIUM	100000000
+#define ITERS_LARGE	2000000
+#define ITERS_UNALIGN	200000
+
+#define NUM_TESTS 32768
 #define MIN_SIZE 32768
 #define MAX_SIZE (1024 * 1024)
 
@@ -26,6 +29,7 @@ static uint8_t a[MAX_SIZE + 4096] __attribute__((__aligned__(4096)));
   printf (STR);					\
   RUN (TESTFN, memset);				\
   RUNA64 (TESTFN, __memset_aarch64);		\
+  RUNA64 (TESTFN, __memset_scalar);		\
   RUNSVE (TESTFN, __memset_aarch64_sve);	\
   RUNMOPS (TESTFN, __memset_aarch64_mops);	\
   RUNA32 (TESTFN, __memset_arm);		\
@@ -101,7 +105,7 @@ init_memset_distribution (void)
   assert (n == ALIGN_NUM);
 }
 
-static size_t
+static uint64_t
 init_memset (size_t max_size)
 {
   size_t total = 0;
@@ -121,20 +125,19 @@ init_memset (size_t max_size)
 static void inline __attribute ((always_inline))
 memset_random (const char *name, void *(*set)(void *, int, size_t))
 {
-  uint64_t total_size = 0;
-  uint64_t tsum = 0;
+  uint64_t total_size = 0, tsum = 0, memset_size;
   printf ("%22s ", name);
   rand32 (0x12345678);
 
   for (int size = MIN_SIZE; size <= MAX_SIZE; size *= 2)
     {
-      uint64_t memset_size = init_memset (size) * ITERS;
+      memset_size = init_memset (size) * ITERS_RANDOM;
 
       for (int c = 0; c < NUM_TESTS; c++)
 	set (a + test_arr[c].offset, 0, test_arr[c].len);
 
       uint64_t t = clock_get_ns ();
-      for (int i = 0; i < ITERS; i++)
+      for (int i = 0; i < ITERS_RANDOM; i++)
 	for (int c = 0; c < NUM_TESTS; c++)
 	  set (a + test_arr[c].offset, 0, test_arr[c].len);
       t = clock_get_ns () - t;
@@ -146,35 +149,89 @@ memset_random (const char *name, void *(*set)(void *, int, size_t))
 }
 
 static void inline __attribute ((always_inline))
+memset_small (const char *name, void *(*set)(void *, int, size_t))
+{
+  printf ("%22s ", name);
+  uint64_t total_size = 0, tsum = 0, memset_size;
+
+  for (int size = 0; size < 16; size++)
+    {
+      uint64_t t = clock_get_ns ();
+      for (int i = 0; i < ITERS_SMALL; i++)
+	set (a + (i & 4095), 0, size);
+      t = clock_get_ns () - t;
+      memset_size = (uint64_t)(size ? size : 1) * ITERS_SMALL;
+      total_size += memset_size;
+      tsum += t;
+      printf ("%4.2f ", (double)memset_size / t);
+    }
+  printf( "avg %5.2f\n", (double)total_size / tsum);
+}
+
+static void inline __attribute ((always_inline))
 memset_medium (const char *name, void *(*set)(void *, int, size_t))
 {
   printf ("%22s ", name);
+  uint64_t total_size = 0, tsum = 0, memset_size;
 
   for (int size = 8; size <= 512; size *= 2)
     {
       uint64_t t = clock_get_ns ();
-      for (int i = 0; i < ITERS2; i++)
+      for (int i = 0; i < ITERS_MEDIUM; i++)
 	set (a, 0, size);
       t = clock_get_ns () - t;
-      printf ("%dB: %5.2f ", size, (double)size * ITERS2 / t);
+      memset_size = (uint64_t)size * ITERS_MEDIUM;
+      total_size += memset_size;
+      tsum += t;
+      printf ("%dB: %5.2f ", size, (double)memset_size / t);
     }
-  printf ("\n");
+  printf( "avg %5.2f\n", (double)total_size / tsum);
 }
 
 static void inline __attribute ((always_inline))
 memset_large (const char *name, void *(*set)(void *, int, size_t))
 {
   printf ("%22s ", name);
+  uint64_t total_size = 0, tsum = 0, memset_size;
 
   for (int size = 1024; size <= 65536; size *= 2)
     {
       uint64_t t = clock_get_ns ();
-      for (int i = 0; i < ITERS3; i++)
+      for (int i = 0; i < ITERS_LARGE; i++)
 	set (a, 0, size);
       t = clock_get_ns () - t;
-      printf ("%dKB: %6.2f ", size / 1024, (double)size * ITERS3 / t);
+      memset_size = (uint64_t)size * ITERS_LARGE;
+      total_size += memset_size;
+      tsum += t;
+      printf ("%dKB: %6.2f ", size / 1024, (double)memset_size / t);
     }
-  printf ("\n");
+  printf( "avg %5.2f\n", (double)total_size / tsum);
+}
+
+static void inline __attribute ((always_inline))
+memset_unaligned (const char *name, void *(*set)(void *, int, size_t))
+{
+  printf ("%22s ", name);
+
+  uint64_t tsum = 0, total_size = 0;
+
+  for (int step = 1; step <= 64; step = step * 2)
+  {
+    int mask = 63 & -step;
+    uint64_t t = clock_get_ns ();
+    uint64_t total = 0;
+    for (int size = 128; size <= 512; size += step)
+      {
+	for (int i = 0; i < ITERS_UNALIGN * step; i++)
+	  set (a + (i & mask), 0, size);
+	total += (size_t)size * ITERS_UNALIGN * step;
+      }
+    t = clock_get_ns () - t;
+    printf ("A%d: %5.2f ", step, (double)total / t);
+    tsum += t;
+    total_size += total;
+   }
+   printf ("avg %5.2f\n", (double)total_size / tsum);
 }
 
 int main (void)
@@ -184,7 +241,9 @@ int main (void)
   memset (a, 1, sizeof (a));
 
   DOTEST ("Random memset (bytes/ns):\n", memset_random);
-  DOTEST ("Medium memset (bytes/ns):\n", memset_medium);
-  DOTEST ("Large memset (bytes/ns):\n", memset_large);
+  DOTEST ("Small unaligned memset 0-15 (bytes/ns):\n", memset_small);
+  DOTEST ("Medium aligned memset (bytes/ns):\n", memset_medium);
+  DOTEST ("Avg memset 128-512 at align N (bytes/ns):\n", memset_unaligned);
+  DOTEST ("Large aligned memset (bytes/ns):\n", memset_large);
   return 0;
 }

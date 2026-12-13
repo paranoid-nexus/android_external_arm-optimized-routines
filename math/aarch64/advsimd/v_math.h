@@ -1,7 +1,7 @@
 /*
  * Vector math abstractions.
  *
- * Copyright (c) 2019-2025, Arm Limited.
+ * Copyright (c) 2019-2026, Arm Limited.
  * SPDX-License-Identifier: MIT OR Apache-2.0 WITH LLVM-exception
  */
 
@@ -12,36 +12,60 @@
 # error "Cannot build without AArch64"
 #endif
 
-#define VPCS_ATTR __attribute__ ((aarch64_vector_pcs))
+#include "math_attributes.h"
+#ifdef __clang__
+#  define FP16_ATTR __attribute__ ((target ("fp16")))
+#else
+#  define FP16_ATTR __attribute__ ((target ("+fp16")))
+#endif
 
+#define V_NAME_H1(fun) _ZGVnN8v_##fun##f16
+#define V_NAME_H2(fun) _ZGVnN8vv_##fun##f16
 #define V_NAME_F1(fun) _ZGVnN4v_##fun##f
 #define V_NAME_D1(fun) _ZGVnN2v_##fun
 #define V_NAME_F2(fun) _ZGVnN4vv_##fun##f
 #define V_NAME_D2(fun) _ZGVnN2vv_##fun
+#define V_NAME_H1_L1(fun) _ZGVnN8vl2_##fun##f16
 #define V_NAME_F1_L1(fun) _ZGVnN4vl4_##fun##f
 #define V_NAME_D1_L1(fun) _ZGVnN2vl8_##fun
 
+#define V_NAME_H1_STRET(fun) _ZGVnN8v_##fun##f16_stret
 #define V_NAME_F1_STRET(fun) _ZGVnN4v_##fun##f_stret
 #define V_NAME_D1_STRET(fun) _ZGVnN2v_##fun##_stret
 
 #if USE_GLIBC_ABI
 
-# define HALF_WIDTH_ALIAS_F1(fun)                                             \
-    float32x2_t VPCS_ATTR _ZGVnN2v_##fun##f (float32x2_t x)                   \
+# define HALF_WIDTH_ALIAS_H1(fun, target)                                    \
+    float16x4_t VPCS_ATTR _ZGVnN4v_##fun##f16 (float16x4_t x)                 \
     {                                                                         \
-      return vget_low_f32 (_ZGVnN4v_##fun##f (vcombine_f32 (x, x)));          \
+      return vget_low_f16 (target (vcombine_f16 (x, x)));                     \
     }
 
-# define HALF_WIDTH_ALIAS_F2(fun)                                             \
+# define HALF_WIDTH_ALIAS_H2(fun, target)                                    \
+    float16x4_t VPCS_ATTR _ZGVnN4vv_##fun##f16 (float16x4_t x, float16x4_t y) \
+    {                                                                         \
+      return vget_low_f16 (                                                   \
+	  target (vcombine_f16 (x, x), vcombine_f16 (y, y)));                 \
+    }
+
+# define HALF_WIDTH_ALIAS_F1(fun, target)                                    \
+    float32x2_t VPCS_ATTR _ZGVnN2v_##fun##f (float32x2_t x)                   \
+    {                                                                         \
+      return vget_low_f32 (target (vcombine_f32 (x, x)));                     \
+    }
+
+# define HALF_WIDTH_ALIAS_F2(fun, target)                                    \
     float32x2_t VPCS_ATTR _ZGVnN2vv_##fun##f (float32x2_t x, float32x2_t y)   \
     {                                                                         \
       return vget_low_f32 (                                                   \
-	  _ZGVnN4vv_##fun##f (vcombine_f32 (x, x), vcombine_f32 (y, y)));     \
+	  target (vcombine_f32 (x, x), vcombine_f32 (y, y)));                 \
     }
 
 #else
-# define HALF_WIDTH_ALIAS_F1(fun)
-# define HALF_WIDTH_ALIAS_F2(fun)
+# define HALF_WIDTH_ALIAS_H1(fun, target)
+# define HALF_WIDTH_ALIAS_H2(fun, target)
+# define HALF_WIDTH_ALIAS_F1(fun, target)
+# define HALF_WIDTH_ALIAS_F2(fun, target)
 #endif
 
 #include <stdint.h>
@@ -168,6 +192,19 @@ v_lookup_u64 (const uint64_t *tab, uint64x2_t idx)
 }
 static inline float64x2_t
 v_call_f64 (double (*f) (double), float64x2_t x, float64x2_t y, uint64x2_t p)
+{
+  double p1 = p[1];
+  double x1 = x[1];
+  if (likely (p[0]))
+    y[0] = f (x[0]);
+  if (likely (p1))
+    y[1] = f (x1);
+  return y;
+}
+
+static inline float64x2_t
+v_call_vpcs_f64 (double (VPCS_ATTR *f) (double), float64x2_t x, float64x2_t y,
+		 uint64x2_t p)
 {
   double p1 = p[1];
   double x1 = x[1];

@@ -1,7 +1,7 @@
 /*
  * Configuration for math routines.
  *
- * Copyright (c) 2017-2025, Arm Limited.
+ * Copyright (c) 2017-2026, Arm Limited.
  * SPDX-License-Identifier: MIT OR Apache-2.0 WITH LLVM-exception
  */
 
@@ -16,17 +16,17 @@
    rounding modes (logf (1.0f) returns 0.0f with FE_DOWNWARD rather than
    -0.0f). This may be set to 0 if there is no fenv support or if math
    functions only get called in round to nearest mode.  */
-# define WANT_ROUNDING 1
+#  define WANT_ROUNDING 1
 #endif
 #ifndef WANT_ERRNO
 /* If defined to 1, set errno in math functions according to ISO C.  Many math
    libraries do not set errno, so this is 0 by default.  It may need to be
    set to 1 if math.h has (math_errhandling & MATH_ERRNO) != 0.  */
-# define WANT_ERRNO 0
+#  define WANT_ERRNO 0
 #endif
 #ifndef WANT_ERRNO_UFLOW
 /* Set errno to ERANGE if result underflows to 0 (in all rounding modes).  */
-# define WANT_ERRNO_UFLOW (WANT_ROUNDING && WANT_ERRNO)
+#  define WANT_ERRNO_UFLOW (WANT_ROUNDING && WANT_ERRNO)
 #endif
 
 /* Compiler can inline round as a single instruction.  */
@@ -56,11 +56,10 @@
 # endif
 #endif
 
-/* Provide *_finite symbols and some of the glibc hidden symbols
-   so libmathlib can be used with binaries compiled against glibc
-   to interpose math functions with both static and dynamic linking.  */
+/* Provide GNU vector ABI names and additional glibc internal aliases.
+   Ordinary scalar libm names are always provided.  */
 #ifndef USE_GLIBC_ABI
-# if __GNUC__
+# if defined __linux__ && defined __GNUC__
 #   define USE_GLIBC_ABI 1
 # else
 #   define USE_GLIBC_ABI 0
@@ -201,6 +200,30 @@ converttoint (double x)
 # else
   return (long) round (x);
 # endif
+}
+#endif
+
+#if WANT_FP16_TESTS
+static inline uint16_t
+asuint16 (_Float16 f)
+{
+  union
+  {
+    _Float16 f;
+    uint16_t i;
+  } u = { f };
+  return u.i;
+}
+
+static inline _Float16
+asfloat16 (uint16_t i)
+{
+  union
+  {
+    uint16_t i;
+    _Float16 f;
+  } u = { i };
+  return u.f;
 }
 #endif
 
@@ -570,16 +593,13 @@ extern const struct v_log_data
   } table[1 << V_LOG_TABLE_BITS];
 } __v_log_data HIDDEN;
 
-/* Some data for SVE powf's internal exp and log.  */
-#define V_POWF_EXP2_TABLE_BITS 5
-#define V_POWF_EXP2_N (1 << V_POWF_EXP2_TABLE_BITS)
+/* Data for AdvSIMD and SVE powf's internal log2.  */
 #define V_POWF_LOG2_TABLE_BITS 5
 #define V_POWF_LOG2_N (1 << V_POWF_LOG2_TABLE_BITS)
 extern const struct v_powf_data
 {
   double invc[V_POWF_LOG2_N];
   double logc[V_POWF_LOG2_N];
-  uint64_t scale[V_POWF_EXP2_N];
 } __v_powf_data HIDDEN;
 
 /* Some data for AdvSIMD and SVE pow's internal exp and log.  */
@@ -661,46 +681,44 @@ extern const struct v_erfc_data
 /* Table with 4/PI to 192 bit precision.  */
 extern const uint32_t __inv_pio4[] HIDDEN;
 
-#if WANT_EXPERIMENTAL_MATH
-
-# define LOG1P_NCOEFFS 19
+#define LOG1P_NCOEFFS 19
 extern const struct log1p_data
 {
   double coeffs[LOG1P_NCOEFFS];
 } __log1p_data HIDDEN;
 
-# define LOG1PF_2U5
-# define LOG1PF_NCOEFFS 9
+#define LOG1PF_2U5
+#define LOG1PF_NCOEFFS 9
 extern const struct log1pf_data
 {
   float coeffs[LOG1PF_NCOEFFS];
 } __log1pf_data HIDDEN;
 
-# define ASINF_POLY_ORDER 4
+#define ASINF_POLY_ORDER 4
 extern const float __asinf_poly[ASINF_POLY_ORDER + 1] HIDDEN;
 
-# define ASIN_POLY_ORDER 11
+#define ASIN_POLY_ORDER 11
 extern const double __asin_poly[ASIN_POLY_ORDER + 1] HIDDEN;
 
-# define ASINHF_NCOEFFS 8
+#define ASINHF_NCOEFFS 8
 extern const struct asinhf_data
 {
   float coeffs[ASINHF_NCOEFFS];
 } __asinhf_data HIDDEN;
 
-# define ASINH_NCOEFFS 18
+#define ASINH_NCOEFFS 18
 extern const struct asinh_data
 {
   double poly[ASINH_NCOEFFS];
 } __asinh_data HIDDEN;
 
-# define ATAN_POLY_NCOEFFS 20
+#define ATAN_POLY_NCOEFFS 20
 extern const struct atan_poly_data
 {
   double poly[ATAN_POLY_NCOEFFS];
 } __atan_poly_data HIDDEN;
 
-# define ATANF_POLY_NCOEFFS 8
+#define ATANF_POLY_NCOEFFS 8
 extern const struct atanf_poly_data
 {
   float poly[ATANF_POLY_NCOEFFS];
@@ -718,8 +736,8 @@ extern const struct cbrt_data
   double table[5];
 } __cbrt_data HIDDEN;
 
-# define EXPF_TABLE_BITS 5
-# define EXPF_POLY_ORDER 3
+#define EXPF_TABLE_BITS 5
+#define EXPF_POLY_ORDER 3
 extern const struct expf_data
 {
   uint64_t tab[1 << EXPF_TABLE_BITS];
@@ -727,16 +745,16 @@ extern const struct expf_data
   double poly_scaled[EXPF_POLY_ORDER];
 } __expf_data ALIGN(16) HIDDEN;
 
-# define EXPM1F_POLY_ORDER 5
+#define EXPM1F_POLY_ORDER 5
 extern const float __expm1f_poly[EXPM1F_POLY_ORDER] HIDDEN;
 
-# define EXPM1_POLY_ORDER 11
+#define EXPM1_POLY_ORDER 11
 extern const double __expm1_poly[EXPM1_POLY_ORDER] HIDDEN;
 
 /* Data for low accuracy log10 (with 1/ln(10) included in coefficients).  */
-# define LOG10_TABLE_BITS 7
-# define LOG10_POLY_ORDER 6
-# define LOG10_POLY1_ORDER 12
+#define LOG10_TABLE_BITS 7
+#define LOG10_POLY_ORDER 6
+#define LOG10_POLY1_ORDER 12
 extern const struct log10_data
 {
   double ln2hi;
@@ -748,23 +766,21 @@ extern const struct log10_data
   {
     double invc, logc;
   } tab[1 << LOG10_TABLE_BITS];
-#  if !HAVE_FAST_FMA
+#if !HAVE_FAST_FMA
   struct
   {
     double chi, clo;
   } tab2[1 << LOG10_TABLE_BITS];
-#  endif
+#endif
 } __log10_data ALIGN(16) HIDDEN;
 
-# define TANF_P_POLY_NCOEFFS 6
+#define TANF_P_POLY_NCOEFFS 6
 /* cotan approach needs order 3 on [0, pi/4] to reach <3.5ulps.  */
-# define TANF_Q_POLY_NCOEFFS 4
+#define TANF_Q_POLY_NCOEFFS 4
 extern const struct tanf_poly_data
 {
   float poly_tan[TANF_P_POLY_NCOEFFS];
   float poly_cotan[TANF_Q_POLY_NCOEFFS];
 } __tanf_poly_data HIDDEN;
-
-#endif /* WANT_EXPERIMENTAL_MATH.  */
 
 #endif

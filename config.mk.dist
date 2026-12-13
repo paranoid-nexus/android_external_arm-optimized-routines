@@ -1,6 +1,6 @@
 # Example config.mk
 #
-# Copyright (c) 2018-2025, Arm Limited.
+# Copyright (c) 2018-2026, Arm Limited.
 # SPDX-License-Identifier: MIT OR Apache-2.0 WITH LLVM-exception
 
 # Subprojects to build
@@ -81,6 +81,7 @@ ifneq (,$(filter $(OS),Msys Mingw64))
   CFLAGS_SHARED =
   USE_GLIBC_ABI = 0
   WANT_SVE_TESTS = 0
+  WANT_FP16_TESTS = 0
   WANT_EXP10_TESTS = 0
   # This doesn't seem to get applied to MATH, the libm-libs likely override it
   # instead of append?
@@ -98,8 +99,8 @@ ifeq ($(ARCH),aarch64)
   HOST_CFLAGS += -I/opt/homebrew/include
   HOST_LDFLAGS += -L/opt/homebrew/lib
   TEST_BIN_FLAGS =
-  WANT_EXPERIMENTAL_MATH = 1
   WANT_SVE_TESTS = 0
+  WANT_FP16_TESTS = 0
   USE_GLIBC_ABI = 0
   WANT_EXP10_TESTS = 0
   USE_MPFR = 1
@@ -122,6 +123,11 @@ endif
 math-cflags += -frounding-math -fexcess-precision=standard -fno-stack-protector
 math-cflags += -ffp-contract=fast -fno-math-errno
 
+# Avoid SLP vectorization of scalar table-index calculations with Clang.
+ifneq (,$(findstring clang version,$(shell $(CC) --version 2>/dev/null)))
+  math-cflags += -fno-slp-vectorize
+endif
+
 # If defined to 1, set errno in math functions according to ISO C.  Many math
 # libraries do not set errno, so this is 0 by default.  It may need to be
 # set to 1 if math.h has (math_errhandling & MATH_ERRNO) != 0.
@@ -140,14 +146,13 @@ math-cflags += -DWANT_SVE_TESTS=$(WANT_SVE_TESTS)
 WANT_EXP10_TESTS ?= 1
 math-cflags += -DWANT_EXP10_TESTS=$(WANT_EXP10_TESTS)
 
-# If set to 1, enable tests for C23 routines.
-# These functions are only supported on aarch64
+# Disable/enable FP16 vector math tests/tools.
 ifeq ($(ARCH),aarch64)
-  WANT_C23_TESTS = 1
+  WANT_FP16_TESTS ?= 1
 else
-  WANT_C23_TESTS = 0
+  WANT_FP16_TESTS ?= 0
 endif
-math-cflags += -DWANT_C23_TESTS=$(WANT_C23_TESTS)
+math-cflags += -DWANT_FP16_TESTS=$(WANT_FP16_TESTS)
 
 # Remove GNU Property Notes from asm files.
 #string-cflags += -DWANT_GNU_PROPERTY=0
@@ -158,15 +163,10 @@ math-cflags += -DWANT_C23_TESTS=$(WANT_C23_TESTS)
 # Avoid auto-vectorization of scalar code and unroll loops
 networking-cflags += -O2 -fno-tree-vectorize -funroll-loops
 
-# Provide *_finite symbols and some of the glibc hidden symbols
-# so libmathlib can be used with binaries compiled against glibc
-# to interpose math functions with both static and dynamic linking
+# Provide GNU vector ABI names and additional glibc internal aliases.
+# Ordinary scalar libm names are always provided.
 USE_GLIBC_ABI ?= 1
 math-cflags += -DUSE_GLIBC_ABI=$(USE_GLIBC_ABI)
-
-# Enable experimental math routines - non-C23 vector math and low-accuracy scalar
-WANT_EXPERIMENTAL_MATH ?= 0
-math-cflags += -DWANT_EXPERIMENTAL_MATH=$(WANT_EXPERIMENTAL_MATH)
 
 # If you add 'fp' to the SUBS list above, you must also define this to
 # one of the subdirectories of 'fp', to indicate which set of

@@ -30,10 +30,10 @@ ENTRY (__memset_aarch64)
 
 	add	dstend, dstin, count
 	cmp	count, 64
-	b.hs	L(set_128)
+	b.hi	L(set_128)
 
-	/* Set 16..63 bytes.  */
-	mov	off, 16
+	/* Set 16..64 bytes.  */
+	mov	off, 48
 	and	off, off, count, lsr 1
 	sub	dstend2, dstend, off
 	str	q0, [dstin]
@@ -77,8 +77,6 @@ L(set_128):
 
 	.p2align 4
 L(set_long):
-	str	q0, [dstin]
-	str	q0, [dst, 16]
 	tst	valw, 255
 	b.ne	L(no_zva)
 #ifndef SKIP_ZVA_CHECK
@@ -87,6 +85,7 @@ L(set_long):
 	cmp	zva_val, 4		/* ZVA size is 64 bytes.  */
 	b.ne	L(no_zva)
 #endif
+	stp	q0, q0, [dstin]
 	stp	q0, q0, [dst, 32]
 	bic	dst, dstin, 63
 	sub	count, dstend, dst	/* Count is now 64 too large.  */
@@ -104,13 +103,13 @@ L(zva64_loop):
 	b.hi	L(zva64_loop)
 	ret
 
-	.p2align 3
 L(no_zva):
-	sub	count, dstend, dst	/* Count is 32 too large.  */
-	sub	count, count, 64 + 32	/* Adjust count and bias for loop.  */
+	str	q0, [dstin]
+	sub	count, dstend, dst	/* Count is 16 too large.  */
+	sub	count, count, 64 + 16	/* Adjust count and bias for loop.  */
 L(no_zva_loop):
-	stp	q0, q0, [dst, 32]
-	stp	q0, q0, [dst, 64]
+	stp	q0, q0, [dst, 16]
+	stp	q0, q0, [dst, 48]
 	add	dst, dst, 64
 	subs	count, count, 64
 	b.hi	L(no_zva_loop)
